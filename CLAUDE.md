@@ -69,7 +69,7 @@ Module scope ki wajah se ab kuch bhi apne aap `window` par nahi jaata. Deliberat
 - HTML par `no-cache` headers hai (firebase.json) — deploy turant dikhta hai; bhari assets 7-din cache.
 - Mobile joystick `#joyZone` ke APNE pointer handlers hai (canvas-half par bharosa mat karna).
 - TWA landscape = `SCREEN_ORIENTATION` **meta-data** (activity attribute kaafi nahi).
-- **Kaam khatam hone par dev server + game tab dono band karo** — loaded tab bina server ke bhi music bajata rehta hai; page ke andar se `Music.stop(); AC.close()` + verify. Owner ne 2 baar background me chalta pakda hai.
+- **Kaam khatam hone par dev server + game tab dono band karo** — loaded tab bina server ke bhi music bajata rehta hai; page ke andar se `SH.shutdown()` + verify. Owner ne 2 baar background me chalta pakda hai.
 - Dev testing: URL me `?jump=city|jungle|space|girl|fin|end`; console me `window.step3(n)` frames chalata hai.
 - **`city.hdr` daytime capture hai.** Raat ke city ko usse light/reflect karoge to geeli sadak
   grazing angle par safed bhadak jayegi. City aur space dono apna **gradient environment**

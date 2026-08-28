@@ -1791,6 +1791,10 @@ window.step3=(n=1)=>{for(let i=0;i<n;i++)update(1/30);draw(1/30);};
 // Keep one deliberate handle for dev/debug (CLAUDE.md documents step3).
 window.SH={scene,camera,renderer,composer,get G(){return G;},get P(){return P;},
   lampLights,setArena,setQuality,get QUALITY(){return QUALITY;},
+  Music,get AC(){return AC;},
+  // CLAUDE.md: kaam khatam hone par SH.shutdown() chalao -- warna loaded tab
+  // server band hone ke baad bhi music bajata rehta hai.
+  shutdown(){Music.stop();try{if(AC)AC.close();}catch(e){}return 'audio stopped';},
   gtaoPass,bloomPass,gradePass,dl,hemi,
   get charsReady(){return charsReady;}};
 window._finGo=false;
