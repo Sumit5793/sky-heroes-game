@@ -376,8 +376,20 @@ const groundMats={
 };
 groundMats.jungle.normalScale=new THREE.Vector2(.9,.9);
 const hdris={};
-new THREE.RGBELoader().load('assets/city.hdr',t=>{t.mapping=THREE.EquirectangularReflectionMapping;hdris.city=t;if(ARENA==='city')applyEnv();});
-new THREE.RGBELoader().load('assets/jungle.hdr',t=>{t.mapping=THREE.EquirectangularReflectionMapping;hdris.jungle=t;if(ARENA==='jungle')applyEnv();});
+// city.hdr is no longer loaded at all: city and space now build their environment from
+// gradEnv(), so fetching a 6.2 MB daylight capture bought nothing. jungle.hdr is the only
+// real HDRI left, and it is fetched lazily on first entry to the jungle -- play starts in
+// the city, so nothing blocks the opening load any more.
+let jungleHdrState='idle';
+function needJungleHdr(){
+  if(jungleHdrState!=='idle')return;
+  jungleHdrState='loading';
+  new THREE.RGBELoader().load('assets/jungle.hdr',t=>{
+    t.mapping=THREE.EquirectangularReflectionMapping;
+    hdris.jungle=t;jungleHdrState='done';
+    if(ARENA==='jungle')applyEnv();
+  },undefined,()=>{jungleHdrState='idle';});
+}
 const ground=new THREE.Mesh(new THREE.PlaneGeometry(320,320),groundMats.city);
 ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
 let envGroup=new THREE.Group();scene.add(envGroup);
@@ -756,6 +768,7 @@ function setArena(name){
     carAt(3.2,14,Math.PI/2,0x3d6b3d);carAt(-3.2,-18,Math.PI/2,0x6b5a2f);
   }
   if(name==='jungle'){
+    needJungleHdr();
     scene.fog=new THREE.FogExp2(0x7d9c72,.0088);arenaR=85;
     hemi.intensity=.38;hemi.color.set(0xcfeec0);hemi.groundColor.set(0x35502c);
     dl.intensity=1.15;dl.color.set(0xfff2d4);ground.visible=true;

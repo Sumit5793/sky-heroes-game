@@ -34,6 +34,12 @@ Note: dusri machine ka debug-keystore alag hoga → us build me TWA URL-bar dikh
 
 ## Render pipeline (r185) — "Engine5" look
 Game ab modern Three.js par hai. Poora stack `index.html` ke RENDER PIPELINE section me hai.
+- **Assets jo load hote hai:** `jungle.hdr` (lazy — sirf jungle me ghusne par), `grass_*`,
+  `soldier.glb`, `xbot.glb`, `michelle.glb`, dono portraits.
+  **`city.hdr` ab load NAHI hota** — city aur space apna environment `gradEnv()` se banate hai.
+  `sky.hdr`, `sand_diff/nor/rough.jpg` pehle se hi kahin use nahi ho rahe the.
+  Ye 4 files repo me padi hai (~7.4 MB) — chaho to delete kar sakte ho, ya kisi naye arena
+  ke liye rakh lo. Pehla load ab ~25 MB se ghat kar **~11.6 MB** ho gaya hai.
 
 - **Color/tone:** `outputColorSpace = SRGBColorSpace`, ACES Filmic tone mapping, exposure per-arena.
   Purana `outputEncoding` / `texture.encoding` r185 me hai hi nahi — ab `colorSpace` use karo.
