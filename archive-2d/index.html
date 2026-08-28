@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1a0f33">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Sky Heroes — Mom & Dad Ki Khoj</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🦸</text></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="wrap">
+  <canvas id="cv" width="960" height="540"></canvas>
+
+  <!-- MENU -->
+  <div id="menuScr" class="screen vis">
+    <div class="panel menuPanel">
+      <div class="logo">SKY HEROES</div>
+      <div class="tag">⚡ Mom &amp; Dad Ki Khoj ⚡</div>
+      <button id="startBtn" class="big">▶ &nbsp;KHELO</button>
+      <div class="chips">
+        <button class="chip" data-p="1">1️⃣ Desert</button>
+        <button class="chip" data-p="2">2️⃣ Jungle</button>
+        <button class="chip" data-p="3">3️⃣ Sky</button>
+      </div>
+      <div class="row">
+        <button id="d3Btn" onclick="location.href='../3d/'">🧊 3D Demo — NAYA!</button>
+      </div>
+      <div class="row">
+        <button id="facesBtn">📷 Photos &amp; Names</button>
+        <button id="ctrlBtn">🎮 Controls</button>
+        <button id="muteBtn" class="sq">🔊</button>
+        <button id="fxBtn" class="sq">✨ FX</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PHOTOS & NAMES -->
+  <div id="facesScr" class="screen">
+    <div class="panel">
+      <h2>📷 Apne Heroes banao!</h2>
+      <div class="faceRow">
+        <div class="faceCard">
+          <canvas id="fb" width="96" height="96"></canvas>
+          <input id="nameBoy" maxlength="12" placeholder="Bhai ka naam">
+          <button id="upBoy">📤 Photo lagao</button>
+          <button id="clrBoy" class="mini">❌ hatao</button>
+        </div>
+        <div class="faceCard">
+          <canvas id="fg" width="96" height="96"></canvas>
+          <input id="nameGirl" maxlength="12" placeholder="Behen ka naam">
+          <button id="upGirl">📤 Photo lagao</button>
+          <button id="clrGirl" class="mini">❌ hatao</button>
+        </div>
+      </div>
+      <p class="note">🔒 Photos sirf isi device par save hoti hai — internet par upload NAHI hoti.</p>
+      <button id="facesBack" class="big">✅ Ho gaya</button>
+    </div>
+  </div>
+
+  <!-- CONTROLS -->
+  <div id="ctrlScr" class="screen">
+    <div class="panel">
+      <h2>🎮 Controls</h2>
+      <table class="ctl">
+        <tr><td>← → / A D</td><td>Chalna</td></tr>
+        <tr><td>↑ / W / Space</td><td>Jump — <b>pakde raho = UDNA 🕊️</b></td></tr>
+        <tr><td>← ← (double-tap)</td><td>DASH 💨 — bijli jaisi speed + dodge</td></tr>
+        <tr><td>J / Z &nbsp;👊</td><td>Karate punch-kick</td></tr>
+        <tr><td>K / X</td><td>👦 Aankh se AAG 🔥 &nbsp;|&nbsp; 👧 Haath se PAANI 💧</td></tr>
+        <tr><td>L / C</td><td>👦 HAWA ka blast 🌪️ &nbsp;|&nbsp; 👧 FREEZE ❄️</td></tr>
+        <tr><td>I / V</td><td>👦 SHIELD 🛡️ (pakde raho) &nbsp;|&nbsp; 👧 Zameen me DHASAO 🌍</td></tr>
+        <tr><td>P / Esc</td><td>Pause</td></tr>
+      </table>
+      <p class="note">📱 Phone par: left joystick + right side power buttons</p>
+      <button id="ctrlBack" class="big">✅ Samajh gaya</button>
+    </div>
+  </div>
+
+  <!-- PAUSE -->
+  <div id="pauseScr" class="screen">
+    <div class="panel">
+      <h2>⏸️ Pause</h2>
+      <button id="resumeBtn" class="big">▶ Wapas khelo</button>
+      <button id="pmuteBtn">🔊 Sound ON</button>
+      <button id="quitBtn">🏠 Menu</button>
+    </div>
+  </div>
+
+  <!-- DEATH -->
+  <div id="deathScr" class="screen">
+    <div class="panel">
+      <h2>💫 Oops!</h2>
+      <p id="deathTxt" class="note big2"></p>
+      <button id="retryBtn" class="big">💪 PHIR SE!</button>
+      <button id="deathQuit">🏠 Menu</button>
+    </div>
+  </div>
+
+  <!-- END -->
+  <div id="endScr" class="screen">
+    <div class="panel">
+      <div class="logo small">🌌 TO BE CONTINUED…</div>
+      <div class="tag big3">WAIT FOR NEXT PART</div>
+      <p id="endNames" class="note big2"></p>
+      <button id="endReplay" class="big">🔁 Phir se khelo</button>
+      <button id="endMenu">🏠 Menu</button>
+    </div>
+  </div>
+
+  <!-- DIALOG -->
+  <div id="dlg">
+    <button id="dlgSkip">SKIP ⏩</button>
+    <div id="dlgName"></div>
+    <div id="dlgText"></div>
+    <div id="dlgNext">TAP ▶</div>
+  </div>
+
+  <!-- TOUCH -->
+  <div id="touchUI">
+    <div id="joyZone"><div id="joyKnob"></div></div>
+    <div id="btns">
+      <button id="btnSp" class="tb">🛡️</button>
+      <button id="btnP2" class="tb">🌪️</button>
+      <button id="btnP1" class="tb">🔥</button>
+      <button id="btnAtk" class="tb main">👊</button>
+    </div>
+    <button id="btnPause">⏸</button>
+  </div>
+
+  <div id="rotateHint">📱 Phone ko GHUMAO (landscape) 🔄</div>
+</div>
+
+<script src="js/core.js"></script>
+<script src="js/sfx.js"></script>
+<script src="js/input.js"></script>
+<script src="js/faces.js"></script>
+<script src="js/world.js"></script>
+<script src="js/sprites.js"></script>
+<script src="js/chars.js"></script>
+<script src="js/story.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>

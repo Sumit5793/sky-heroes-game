@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- App khulte hi safed screen — uspar website ka logo-zoom chalta hai.
+         Koi native splash drawable nahi, isliye do splash ka takrav nahi. -->
+    <style name="Theme.App" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/appBackground</item>
+        <item name="android:statusBarColor">@color/brandNavy</item>
+        <item name="android:navigationBarColor">@color/appBackground</item>
+    </style>
+</resources>

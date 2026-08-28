@@ -1,0 +1,8 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "com.skyheros.game",
+    "sha256_cert_fingerprints": ["35:57:E8:44:0E:C1:A1:8F:39:B0:17:60:BF:A6:A1:B0:BE:81:45:9A:74:79:6F:9F:D0:D4:F5:FA:DD:A6:56:D6"]
+  }
+}]

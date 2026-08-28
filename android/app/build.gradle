@@ -1,0 +1,59 @@
+plugins { id 'com.android.application' }
+
+/* Signing key ghar ke bahar rakhi hai (~/.mistro-android/keystore.properties),
+   repo me nahi — warna key GitHub par chali jaati. File na mile to build
+   release nahi banayega, chupchap debug key se sign nahi karega. */
+def keystorePropsFile = new File(System.getProperty('user.home'), '.mistro-android/keystore.properties')
+def keystoreProps = new Properties()
+if (keystorePropsFile.exists()) {
+  keystorePropsFile.withInputStream { keystoreProps.load(it) }
+}
+
+android {
+  namespace 'com.skyheros.game'
+  compileSdk 35
+
+  defaultConfig {
+    applicationId 'com.skyheros.game'
+    minSdk 23            // Android 6 — Agra me abhi bhi kaafi purane phone hain
+    targetSdk 35         // Play ki 2026 requirement
+    versionCode 2
+    versionName '1.0.1'
+    resourceConfigurations += ['en', 'hi']
+  }
+
+  signingConfigs {
+    release {
+      if (keystoreProps['storeFile']) {
+        storeFile file(keystoreProps['storeFile'])
+        storePassword keystoreProps['storePassword']
+        keyAlias keystoreProps['keyAlias']
+        keyPassword keystoreProps['keyPassword']
+      }
+    }
+  }
+
+  buildTypes {
+    release {
+      minifyEnabled true
+      shrinkResources true
+      proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+      if (keystoreProps['storeFile']) {
+        signingConfig signingConfigs.release
+      }
+    }
+  }
+
+  compileOptions {
+    sourceCompatibility JavaVersion.VERSION_17
+    targetCompatibility JavaVersion.VERSION_17
+  }
+
+  bundle {
+    language { enableSplit = false }   // Hindi/English switch app ke andar hai
+  }
+}
+
+dependencies {
+  implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
+}

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark mode me bhi splash safed hi rakha hai, kyunki logo safed
+         background ke liye bana hai — warna ghar ka navy hissa gayab ho jata. -->
+    <color name="appBackground">#FFFFFF</color>
+    <color name="splashBackground">#FFFFFF</color>
+</resources>

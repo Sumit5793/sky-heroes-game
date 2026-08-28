@@ -1,0 +1,12 @@
+# Build output
+build/
+app/build/
+.gradle/
+local.properties
+
+# Signing key kabhi repo me nahi (~/.mistro-android/ me rehti hai)
+*.keystore
+*.jks
+keystore.properties
+
+.DS_Store

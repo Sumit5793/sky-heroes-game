@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Sprite Cutter v2</title>
+<body style="background:#494;color:#fff;font-family:monospace">
+<div id="log">processing v2…</div>
+<script>
+// v2: studio-backdrop remover for dark-on-dark renders.
+// bg model = per-row colors interpolated from left/right border columns (handles gradient+vignette);
+// a pixel is background only if: near its row-model color AND locally smooth (bg is studio-smooth,
+// hair/cloth edges are textured) AND flood-connected to the border. Floor shadows: low-sat darker-than-model
+// pixels in the bottom band also count as bg.
+const JOBS = [
+  { name: 'boy.png', src: '../assets/src/boy.png', tol: 26, pb: { sat: .45, grad: 13, lum: 190 } },
+  { name: 'girl.png', src: '../assets/src/girl.png', tol: 26, pb: { sat: .28, grad: 11, lum: 150, blueBg: true } },
+  { name: 'boss.png', src: '../assets/src/boss.png', tol: 22, pb: { sat: .45, grad: 13, lum: 190, headSat: .55, headGrad: 20 } },
+  { name: 'minion.png', src: '../assets/src/minion.png', tol: 26, pb: { sat: .45, grad: 13, lum: 190 } },
+];
+const log = m => { document.getElementById('log').innerHTML += '<br>' + m; };
+
+async function processOne(job) {
+  const img = new Image();
+  await new Promise((ok, bad) => { img.onload = ok; img.onerror = bad; img.src = job.src; });
+  const W = img.width, H = img.height;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const c = cv.getContext('2d', { willReadFrequently: true });
+  c.drawImage(img, 0, 0);
+  const id = c.getImageData(0, 0, W, H), d = id.data;
+
+  // ---- per-row bg model from left/right 2% columns (median-ish: average of 6 samples each side)
+  const bgL = new Float32Array(H * 3), bgR = new Float32Array(H * 3);
+  const band = Math.max(4, W * .02 | 0);
+  for (let y = 0; y < H; y++) {
+    let lr = 0, lg = 0, lb = 0, rr = 0, rg = 0, rb = 0, n = 0;
+    for (let k = 2; k < band; k += Math.max(1, band >> 3)) {
+      let i = (y * W + k) * 4; lr += d[i]; lg += d[i + 1]; lb += d[i + 2];
+      i = (y * W + (W - 1 - k)) * 4; rr += d[i]; rg += d[i + 1]; rb += d[i + 2];
+      n++;
+    }
+    bgL[y * 3] = lr / n; bgL[y * 3 + 1] = lg / n; bgL[y * 3 + 2] = lb / n;
+    bgR[y * 3] = rr / n; bgR[y * 3 + 1] = rg / n; bgR[y * 3 + 2] = rb / n;
+  }
+  const bgAt = (x, y) => {
+    const t = x / W, y3 = y * 3;
+    return [bgL[y3] + (bgR[y3] - bgL[y3]) * t, bgL[y3 + 1] + (bgR[y3 + 1] - bgL[y3 + 1]) * t, bgL[y3 + 2] + (bgR[y3 + 2] - bgL[y3 + 2]) * t];
+  };
+
+  // ---- luminance gradient (bg is smooth; hair/cloth edges are textured)
+  const lum = new Float32Array(W * H);
+  for (let n = 0; n < W * H; n++) lum[n] = d[n * 4] * .299 + d[n * 4 + 1] * .587 + d[n * 4 + 2] * .114;
+  const grad = new Float32Array(W * H);
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+    const n = y * W + x;
+    grad[n] = Math.abs(lum[n + 1] - lum[n - 1]) + Math.abs(lum[n + W] - lum[n - W]);
+  }
+
+  const isBg = (x, y) => {
+    const n = y * W + x, i = n * 4;
+    const [br, bg2, bb] = bgAt(x, y);
+    const dr = d[i] - br, dg = d[i + 1] - bg2, db = d[i + 2] - bb;
+    const dist2 = dr * dr + dg * dg + db * db;
+    if (dist2 < job.tol * job.tol && grad[n] < 14) return true;
+    // floor shadow: bottom band, darker than model, low saturation
+    if (y > H * .82) {
+      const mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]);
+      const sat = mx === 0 ? 0 : (mx - mn) / mx;
+      if (sat < .22 && lum[n] < (br * .299 + bg2 * .587 + bb * .114) + 8 && grad[n] < 18 && dist2 < 130 * 130) return true;
+    }
+    return false;
+  };
+
+  // ---- BFS flood from border
+  const seen = new Uint8Array(W * H);
+  const queue = [];
+  for (let x = 0; x < W; x++) { queue.push([x, 0], [x, H - 1]); }
+  for (let y = 0; y < H; y++) { queue.push([0, y], [W - 1, y]); }
+  while (queue.length) {
+    const [x, y] = queue.pop();
+    if (x < 0 || y < 0 || x >= W || y >= H) continue;
+    const n = y * W + x;
+    if (seen[n]) continue;
+    seen[n] = 1;
+    if (!isBg(x, y)) continue;
+    d[n * 4 + 3] = 0;
+    queue.push([x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]);
+  }
+
+  // ---- phase B: the studio glow behind the character isn't matched by the row model
+  // (it's a radial spotlight). Grow removal from the transparent frontier through pixels
+  // that are smooth + low-saturation + not bright (protects white shoes, textured cloth edges).
+  const q2 = [];
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+    const n = y * W + x;
+    if (d[n * 4 + 3] !== 0) continue;
+    if (d[(n - 1) * 4 + 3] > 0 || d[(n + 1) * 4 + 3] > 0 || d[(n - W) * 4 + 3] > 0 || d[(n + W) * 4 + 3] > 0) q2.push([x, y]);
+  }
+  const okB = (x, y) => {
+    const n = y * W + x, i = n * 4;
+    if (d[i + 3] === 0) return false;
+    const mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]);
+    const sat = mx === 0 ? 0 : (mx - mn) / mx;
+    const head = job.pb.headSat !== undefined && y < H * .3;
+    const sT = head ? job.pb.headSat : job.pb.sat;
+    const gT = head ? job.pb.headGrad : job.pb.grad;
+    if (job.pb.blueBg) {
+      // studio bg is blue-dominant; neutral blacks (pants) stay
+      return grad[n] < gT && lum[n] < job.pb.lum && (d[i + 2] - d[i] > 14);
+    }
+    return grad[n] < gT && sat < sT && lum[n] < job.pb.lum;
+  };
+  while (q2.length) {
+    const [x, y] = q2.pop();
+    for (const [nx, ny] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+      if (nx < 1 || ny < 1 || nx >= W - 1 || ny >= H - 1) continue;
+      if (okB(nx, ny)) { d[(ny * W + nx) * 4 + 3] = 0; q2.push([nx, ny]); }
+    }
+  }
+
+  // ---- despeckle: drop every opaque connected component smaller than 1200px
+  {
+    const comp = new Int32Array(W * H).fill(-1);
+    let cid = 0;
+    for (let start = 0; start < W * H; start++) {
+      if (d[start * 4 + 3] === 0 || comp[start] !== -1) continue;
+      const stack = [start], cells = [];
+      comp[start] = cid;
+      while (stack.length) {
+        const n = stack.pop(); cells.push(n);
+        const x = n % W, y = (n / W) | 0;
+        for (const m of [n - 1, n + 1, n - W, n + W]) {
+          if (m < 0 || m >= W * H) continue;
+          const mx = m % W;
+          if (Math.abs(mx - x) > 1) continue;
+          if (d[m * 4 + 3] === 0 || comp[m] !== -1) continue;
+          comp[m] = cid; stack.push(m);
+        }
+      }
+      if (cells.length < 1200) for (const n of cells) d[n * 4 + 3] = 0;
+      cid++;
+    }
+  }
+  // ---- feather edge
+  const softIdx = [];
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+    const n = y * W + x;
+    if (d[n * 4 + 3] === 0) continue;
+    if (d[(n - 1) * 4 + 3] === 0 || d[(n + 1) * 4 + 3] === 0 || d[(n - W) * 4 + 3] === 0 || d[(n + W) * 4 + 3] === 0) softIdx.push(n);
+  }
+  for (const n of softIdx) d[n * 4 + 3] = 150;
+  c.putImageData(id, 0, 0);
+
+  // ---- autocrop + downscale
+  let minX = W, minY = H, maxX = 0, maxY = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (d[(y * W + x) * 4 + 3] > 8) {
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+    }
+  }
+  const pad = 6;
+  minX = Math.max(0, minX - pad); minY = Math.max(0, minY - pad);
+  maxX = Math.min(W - 1, maxX + pad); maxY = Math.min(H - 1, maxY + pad);
+  const cw = maxX - minX + 1, ch = maxY - minY + 1;
+  const scale = Math.min(1, 512 / ch);
+  const out = document.createElement('canvas');
+  out.width = Math.round(cw * scale); out.height = Math.round(ch * scale);
+  out.getContext('2d').drawImage(cv, minX, minY, cw, ch, 0, 0, out.width, out.height);
+
+  const resp = await fetch('/save?name=' + job.name, { method: 'POST', body: out.toDataURL('image/png') });
+  log(job.name + ' → ' + out.width + 'x' + out.height + ' → ' + await resp.text());
+  document.body.appendChild(out);
+  out.style.cssText = 'height:130px;background:#494;margin:4px;border:1px solid #fff';
+}
+
+(async () => {
+  for (const j of JOBS) { try { await processOne(j); } catch (e) { log(j.name + ' ERROR ' + e); } }
+  log('ALL DONE');
+})();
+</script>
