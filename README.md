@@ -6,7 +6,7 @@ city ke clues se powers jagao, jungle ke 5 stars jeeto, aur antariksh me KAAL se
 | | |
 |---|---|
 | ▶️ **Play (browser)** | **https://sky-heros.web.app** |
-| 📱 **Android APK** | [Releases](https://github.com/kundli-dot/sky-heroes-game/releases) se download karke install karo |
+| 📱 **Android APK** | [Releases](https://github.com/Sumit5793/sky-heroes-game/releases) se download karke install karo |
 | 🕹️ Controls | WASD/joystick chalo • Space/⬆ jump (pakde raho = udna, X/⬇ = turant utarna) • J 👊 • K/L powers • M 🗺️ map |
 
 ## Is repo me kya hai
@@ -17,7 +17,7 @@ city ke clues se powers jagao, jungle ke 5 stars jeeto, aur antariksh me KAAL se
 
 ## Windows/Mac par chalana (bina kisi install ke khelne ke liye upar wala link hi kaafi hai)
 ```bash
-git clone https://github.com/kundli-dot/sky-heroes-game.git
+git clone https://github.com/Sumit5793/sky-heroes-game.git
 cd sky-heroes-game
 npx serve public        # ya: python -m http.server 8930 --directory public
 # phir browser me http://localhost:3000/3d/ (ya :8930/3d/)
