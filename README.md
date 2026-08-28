@@ -8,6 +8,7 @@ city ke clues se powers jagao, jungle ke 5 stars jeeto, aur antariksh me KAAL se
 | ▶️ **Play (browser)** | **https://sky-heros.web.app** |
 | 📱 **Android APK** | [Releases](https://github.com/Sumit5793/sky-heroes-game/releases) se download karke install karo |
 | 🕹️ Controls | WASD/joystick chalo • Space/⬆ jump (pakde raho = udna, X/⬇ = turant utarna) • J 👊 • K/L powers • M 🗺️ map |
+| ⚙️ Graphics | Menu me **Low / Medium / High / Ultra** — phone par apne aap Low/Medium chunta hai |
 
 ## Is repo me kya hai
 - `public/` — poora web game (Three.js, koi build-step nahi; static hosting par chalta hai)
@@ -30,6 +31,6 @@ firebase deploy --only hosting
 ```
 
 ## Credits
-- Engine: [three.js](https://threejs.org) (MIT) • HDRIs/textures: [Poly Haven](https://polyhaven.com) (CC0)
+- Engine: [three.js](https://threejs.org) **r185** (MIT) — ESM + importmap, GTAO / bloom / SMAA / planar reflections • HDRIs/textures: [Poly Haven](https://polyhaven.com) (CC0)
 - Character models: three.js examples (Soldier, Xbot) • Character art: owner ke AI-generated renders
 - **Made with ❤️ using Claude**

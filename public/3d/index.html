@@ -81,6 +81,12 @@
     <button class="chip" data-p="2">2️⃣ Jungle</button>
     <button class="chip" data-p="3">3️⃣ Space</button>
   </div>
+  <div class="chips" id="qRow" style="margin-top:8px">
+    <button class="chip" data-q="low">🔋 Low</button>
+    <button class="chip" data-q="med">⚖️ Medium</button>
+    <button class="chip" data-q="high">✨ High</button>
+    <button class="chip" data-q="ultra">🔥 Ultra</button>
+  </div>
   <div><button id="sndBtn">🔊 Sound + Music</button>
   <a href="https://github.com/Sumit5793/sky-heroes-game/releases/latest" style="display:inline-block;margin:5px;padding:10px 16px;background:linear-gradient(180deg,#43a047,#2e7d32);border:2px solid #a5d6a7;border-radius:14px;color:#fff;font-weight:800;text-decoration:none;font-size:14px">📥 Android App</a></div>
   <div class="note">WASD/joystick move • Space/⬆ jump • J 👊 punch • K/L powers • 🗺️ map (M)<br>Made with ❤️ using <b>Claude</b></div>
@@ -121,51 +127,165 @@
 <button id="mapBtn">🗺️</button>
 <div id="mapScr"><canvas id="mapCv" width="560" height="560"></canvas><button id="mapClose">✖ Close</button></div>
 
-<script src="three.min.js"></script>
-<script src="libs/GLTFLoader.js"></script>
-<script src="libs/RGBELoader.js"></script>
-<script src="libs/SkeletonUtils.js"></script>
-<script src="libs/CopyShader.js"></script>
-<script src="libs/LuminosityHighPassShader.js"></script>
-<script src="libs/GammaCorrectionShader.js"></script>
-<script src="libs/EffectComposer.js"></script>
-<script src="libs/RenderPass.js"></script>
-<script src="libs/ShaderPass.js"></script>
-<script src="libs/UnrealBloomPass.js"></script>
+<script type="importmap">
+{"imports":{
+  "three":"./libs/three.module.min.js",
+  "three/addons/":"./libs/jsm/"
+}}
+</script>
 <script>
+// The game is an ES module + importmap (Chrome 89+). On an older WebView the module
+// silently never runs, which would just look like a black screen -- say so instead.
+(function(){
+  var ok = window.HTMLScriptElement && HTMLScriptElement.supports
+        && HTMLScriptElement.supports('importmap');
+  if(ok) return;
+  document.addEventListener('DOMContentLoaded', function(){
+    var el = document.getElementById('load3');
+    if(!el) return;
+    el.innerHTML = '😕 Ye browser thoda purana hai<br>'
+                 + '<span style="font-size:13px">Chrome update karke dobara kholo</span>';
+    el.style.display = 'block';
+  });
+})();
+</script>
+<script type="module">
 'use strict';
+import * as THREE_NS from 'three';
+import { GLTFLoader }      from 'three/addons/loaders/GLTFLoader.js';
+import { RGBELoader }      from 'three/addons/loaders/RGBELoader.js';
+import * as SkeletonUtils  from 'three/addons/utils/SkeletonUtils.js';
+import { EffectComposer }  from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass }      from 'three/addons/postprocessing/RenderPass.js';
+import { ShaderPass }      from 'three/addons/postprocessing/ShaderPass.js';
+import { GTAOPass }        from 'three/addons/postprocessing/GTAOPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { SMAAPass }        from 'three/addons/postprocessing/SMAAPass.js';
+import { OutputPass }      from 'three/addons/postprocessing/OutputPass.js';
+import { Reflector }       from 'three/addons/objects/Reflector.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+// r147 code addressed everything through a mutable global `THREE.*`.
+// Re-create that surface so every existing call-site keeps working.
+const THREE = Object.assign({}, THREE_NS, {
+  GLTFLoader, RGBELoader, SkeletonUtils, EffectComposer, RenderPass, ShaderPass,
+  GTAOPass, UnrealBloomPass, SMAAPass, OutputPass, Reflector,
+});
 // ======== SKY HEROES 3D v3 — city clues • jungle stars • space rescue ========
 const clamp=(v,a,b)=>v<a?a:v>b?b:v;
 const rand=(a=1,b)=>b===undefined?Math.random()*a:a+Math.random()*(b-a);
 const $=id=>document.getElementById(id);
 const V3=(x,y,z)=>new THREE.Vector3(x,y,z);
 
-const renderer=new THREE.WebGLRenderer({antialias:true});
-renderer.setPixelRatio(Math.min(2,window.devicePixelRatio||1));
+// ======== RENDER PIPELINE — quality tiers, GTAO, bloom, SMAA, filmic grade ========
+const isTouch=matchMedia('(pointer: coarse)').matches;
+function autoTier(){
+  const mem=navigator.deviceMemory||4, cores=navigator.hardwareConcurrency||4;
+  if(isTouch)return (mem>=6&&cores>=8)?'med':'low';
+  if(mem>=8&&cores>=8)return 'ultra';
+  return 'high';
+}
+const QP={
+  low  :{dpr:1   ,shadow:1024,gtao:false,refl:false,bloom:.32,aa:false,grade:false,soft:false,lamps:0 ,trees:34},
+  med  :{dpr:1.25,shadow:1536,gtao:false,refl:false,bloom:.42,aa:true ,grade:true ,soft:false,lamps:4 ,trees:46},
+  high :{dpr:1.5 ,shadow:2048,gtao:true ,refl:true ,bloom:.5 ,aa:true ,grade:true ,soft:true ,lamps:12,trees:64},
+  ultra:{dpr:2   ,shadow:4096,gtao:true ,refl:true ,bloom:.55,aa:true ,grade:true ,soft:true ,lamps:12,trees:64},
+};
+let QUALITY=localStorage.getItem('sh3_q')||autoTier();
+if(!QP[QUALITY])QUALITY='high';
+const qp=()=>QP[QUALITY];
+
+const renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:'high-performance',stencil:false});
+renderer.setPixelRatio(Math.min(qp().dpr,window.devicePixelRatio||1));
 renderer.setSize(innerWidth,innerHeight);
 renderer.domElement.className='game';
 renderer.shadowMap.enabled=true;
-renderer.shadowMap.type=THREE.PCFSoftShadowMap;
-renderer.outputEncoding=THREE.sRGBEncoding;
+renderer.shadowMap.type=qp().soft?THREE.VSMShadowMap:THREE.PCFSoftShadowMap;
+renderer.outputColorSpace=THREE.SRGBColorSpace;
 renderer.toneMapping=THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure=1.1;
+renderer.toneMappingExposure=1.0;
 document.body.appendChild(renderer.domElement);
+
 const scene=new THREE.Scene();
-const camera=new THREE.PerspectiveCamera(60,innerWidth/innerHeight,.1,900);
+const camera=new THREE.PerspectiveCamera(58,innerWidth/innerHeight,.1,900);
+
 const hemi=new THREE.HemisphereLight(0xffd9b0,0x8a5a3a,.7);scene.add(hemi);
 const dl=new THREE.DirectionalLight(0xffe3b8,1.0);
 dl.position.set(45,38,-18);dl.castShadow=true;
-dl.shadow.mapSize.set(1024,1024);
-dl.shadow.camera.left=-40;dl.shadow.camera.right=40;dl.shadow.camera.top=40;dl.shadow.camera.bottom=-40;
-dl.shadow.camera.far=220;dl.shadow.bias=-0.0015;
-scene.add(dl);
-let composer=null;
-try{
-  composer=new THREE.EffectComposer(renderer);
-  composer.addPass(new THREE.RenderPass(scene,camera));
-  composer.addPass(new THREE.UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),.5,.6,.8));
-  composer.addPass(new THREE.ShaderPass(THREE.GammaCorrectionShader));
-}catch(e){composer=null;}
+dl.shadow.mapSize.set(qp().shadow,qp().shadow);
+dl.shadow.camera.near=1;dl.shadow.camera.far=190;
+dl.shadow.bias=-0.0006;dl.shadow.normalBias=.028;
+dl.shadow.radius=qp().soft?4:1.6;
+dl.shadow.blurSamples=qp().soft?12:8;
+scene.add(dl);scene.add(dl.target);
+// Tight shadow frustum that rides with the player => far more texels per metre than a
+// fixed +/-40 box, which is what made the old shadows mushy.
+// A soft key + cool rim ride with the hero so they read against dark arenas --
+// cheap stand-in for the character lighting rigs real engines run per-actor.
+const heroKey=new THREE.PointLight(0xffd9b5,9,13,2);scene.add(heroKey);
+const heroRim=new THREE.PointLight(0x9ec7ff,7,12,2);scene.add(heroRim);
+const SUN_DIR=new THREE.Vector3(45,38,-18).normalize();
+let sunSpan=26;
+function updateSunShadow(){
+  const t=(typeof P!=='undefined'&&P.pos)?P.pos:new THREE.Vector3();
+  dl.target.position.set(t.x,0,t.z);
+  dl.position.set(t.x+SUN_DIR.x*90,SUN_DIR.y*90,t.z+SUN_DIR.z*90);
+  const c=dl.shadow.camera;
+  if(c.right!==sunSpan){c.left=-sunSpan;c.right=sunSpan;c.top=sunSpan;c.bottom=-sunSpan;c.updateProjectionMatrix();}
+  const front=(typeof camYaw!=='undefined')?camYaw:0;
+  heroKey.position.set(t.x+Math.sin(front)*2.2,t.y+2.6,t.z+Math.cos(front)*2.2);
+  heroRim.position.set(t.x-Math.sin(front)*2.6,t.y+3.0,t.z-Math.cos(front)*2.6);
+}
+
+// ---- filmic grade: vignette + grain + chromatic aberration + gentle S-curve ----
+const GradeShader={
+  uniforms:{tDiffuse:{value:null},uTime:{value:0},uVig:{value:.72},uGrain:{value:.022},uAb:{value:.55},uSat:{value:1.05}},
+  vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader:[
+    'uniform sampler2D tDiffuse;uniform float uTime,uVig,uGrain,uAb,uSat;varying vec2 vUv;',
+    'float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}',
+    'void main(){',
+    '  vec2 d=vUv-.5; float r2=dot(d,d);',
+    '  float k=uAb*.0016*r2;',                              // lens dispersion grows toward edges
+    '  vec3 c;',
+    '  c.r=texture2D(tDiffuse,vUv+d*k).r;',
+    '  c.g=texture2D(tDiffuse,vUv).g;',
+    '  c.b=texture2D(tDiffuse,vUv-d*k).b;',
+    '  float l=dot(c,vec3(.2126,.7152,.0722));',
+    '  c=mix(vec3(l),c,uSat);',                             // slight saturation lift
+    '  c*=mix(1.,smoothstep(.85,.18,r2),uVig);',            // vignette
+    '  float g=hash(vUv*vec2(1024.,1024.)+uTime)-.5;',
+    '  c+=g*uGrain*(1.-l*.7);',                             // grain, mostly in the shadows
+    '  gl_FragColor=vec4(c,1.);',
+    '}'
+  ].join('\n')
+};
+
+const composer=new THREE.EffectComposer(renderer);
+composer.addPass(new THREE.RenderPass(scene,camera));
+let gtaoPass=null;
+if(qp().gtao){
+  gtaoPass=new THREE.GTAOPass(scene,camera,innerWidth,innerHeight);
+  gtaoPass.output=THREE.GTAOPass.OUTPUT.Default;
+  gtaoPass.blendIntensity=.85;
+  gtaoPass.updateGtaoMaterial({radius:.34,distanceExponent:1.4,thickness:.8,scale:1.15,samples:16,distanceFallOff:1});
+  gtaoPass.updatePdMaterial({lumaPhi:8,depthPhi:2.5,normalPhi:3.5,radius:4,rings:2,samples:12});
+  composer.addPass(gtaoPass);
+}
+const bloomPass=new THREE.UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),qp().bloom,.55,.82);
+composer.addPass(bloomPass);
+const gradePass=new THREE.ShaderPass(GradeShader);
+gradePass.enabled=qp().grade;
+composer.addPass(gradePass);
+if(qp().aa)composer.addPass(new THREE.SMAAPass(innerWidth,innerHeight));
+composer.addPass(new THREE.OutputPass());
+
+function setQuality(q){
+  if(!QP[q])return;
+  localStorage.setItem('sh3_q',q);
+  location.reload();
+}
+window.setQuality=setQuality;
 
 // ---------------- AUDIO: sfx + music + english voice ----------------
 let AC=null,sndOn=localStorage.getItem('sh3_snd')!=='0',mGain=null;
@@ -248,45 +368,124 @@ function speak(text,who){
 
 // ---------------- ARENAS ----------------
 const texLoader=new THREE.TextureLoader();
-function pbr(url,rep,srgb){const t=texLoader.load(url);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rep,rep);if(srgb)t.encoding=THREE.sRGBEncoding;return t;}
+function pbr(url,rep,srgb){const t=texLoader.load(url);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rep,rep);if(srgb)t.colorSpace=THREE.SRGBColorSpace;return t;}
 const groundMats={
-  city:new THREE.MeshStandardMaterial({color:0x23242c,roughness:.95}),
+  city:new THREE.MeshStandardMaterial({color:0x2b2b33,roughness:.88,metalness:.04}),
   jungle:new THREE.MeshStandardMaterial({map:pbr('assets/grass_diff.jpg',30,true),normalMap:pbr('assets/grass_nor.jpg',30),roughness:1}),
   space:new THREE.MeshStandardMaterial({color:0x171126,roughness:.75,metalness:.2,emissive:0x07040f}),
 };
 groundMats.jungle.normalScale=new THREE.Vector2(.9,.9);
 const hdris={};
-new THREE.RGBELoader().load('assets/city.hdr',t=>{t.mapping=THREE.EquirectangularReflectionMapping;hdris.city=t;if(ARENA==='city')applyEnv();});
-new THREE.RGBELoader().load('assets/jungle.hdr',t=>{t.mapping=THREE.EquirectangularReflectionMapping;hdris.jungle=t;if(ARENA==='jungle')applyEnv();});
+// city.hdr is no longer loaded at all: city and space now build their environment from
+// gradEnv(), so fetching a 6.2 MB daylight capture bought nothing. jungle.hdr is the only
+// real HDRI left, and it is fetched lazily on first entry to the jungle -- play starts in
+// the city, so nothing blocks the opening load any more.
+let jungleHdrState='idle';
+function needJungleHdr(){
+  if(jungleHdrState!=='idle')return;
+  jungleHdrState='loading';
+  new THREE.RGBELoader().load('assets/jungle.hdr',t=>{
+    t.mapping=THREE.EquirectangularReflectionMapping;
+    hdris.jungle=t;jungleHdrState='done';
+    if(ARENA==='jungle')applyEnv();
+  },undefined,()=>{jungleHdrState='idle';});
+}
 const ground=new THREE.Mesh(new THREE.PlaneGeometry(320,320),groundMats.city);
 ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
 let envGroup=new THREE.Group();scene.add(envGroup);
 let ARENA='city',arenaR=95,colliders=[];
+// Per-arena environment budget. city.hdr is a *daytime* capture, so at night it is
+// used only as a dim reflection source while a hand-built gradient carries the sky.
+const ENV_LOOK={
+  city  :{envInt:.70,bgInt:1  ,blur:0  ,exposure:1.34,bloom:.62,thr:.72,vig:.80,grain:.026},
+  jungle:{envInt:.55,bgInt:.85,blur:.02,exposure:0.86,bloom:.26,thr:.94,vig:.58,grain:.014},
+  space :{envInt:.62,bgInt:0  ,blur:0  ,exposure:1.16,bloom:.52,thr:.76,vig:.84,grain:.024},
+};
+function gradEnv(stops){
+  const cv=document.createElement('canvas');cv.width=8;cv.height=256;
+  const c=cv.getContext('2d'),g=c.createLinearGradient(0,0,0,256);
+  for(const[p,col]of stops)g.addColorStop(p,col);
+  c.fillStyle=g;c.fillRect(0,0,8,256);
+  const t=new THREE.CanvasTexture(cv);
+  t.colorSpace=THREE.SRGBColorSpace;
+  t.mapping=THREE.EquirectangularReflectionMapping;
+  return t;
+}
+let citySkyTex=null,spaceEnvTex=null;
 function applyEnv(){
-  if(ARENA==='space'){scene.environment=null;scene.background=new THREE.Color(0x02010a);}
-  else{const t=hdris[ARENA];if(t){scene.environment=t;scene.background=t;}}
+  const look=ENV_LOOK[ARENA]||ENV_LOOK.jungle;
+  renderer.toneMappingExposure=look.exposure;
+  scene.environmentIntensity=look.envInt;
+  scene.backgroundIntensity=look.bgInt;
+  scene.backgroundBlurriness=look.blur;
+  if(bloomPass){bloomPass.strength=look.bloom*(qp().bloom/.5);bloomPass.threshold=look.thr;}
+  if(gradePass){gradePass.uniforms.uVig.value=look.vig;gradePass.uniforms.uGrain.value=look.grain;}
+  if(ARENA==='space'){
+    // NOT city.hdr -- that is a daylight capture and it put a tan cast on the metal deck.
+    if(!spaceEnvTex)spaceEnvTex=gradEnv([[0,'#0a0618'],[.5,'#1a1030'],[.78,'#2a1846'],[1,'#120a22']]);
+    scene.environment=spaceEnvTex;
+    scene.background=new THREE.Color(0x02010a);
+    scene.backgroundIntensity=1;
+    return;
+  }
+  if(ARENA==='city'){
+    // city.hdr is a daylight capture -- lighting AND reflecting the night city from it
+    // is what made the wet road flare white at grazing angles. Drive both from the
+    // night gradient instead.
+    if(!citySkyTex)citySkyTex=gradEnv([[0,'#05070f'],[.42,'#0b1024'],[.66,'#1b1c3a'],[.84,'#3a2647'],[1,'#5b3350']]);
+    scene.environment=citySkyTex;
+    scene.background=citySkyTex;
+  }else{
+    const t=hdris[ARENA];
+    if(t){scene.environment=t;scene.background=t;}
+  }
 }
 function mst(o){return new THREE.MeshStandardMaterial(o);}
+// Facade returns a matched pair: a dark diffuse sheet and an emissive sheet that is
+// black everywhere except the lit windows -- that is what makes the skyline read at night.
 function facadeTex(h){
-  const cv=document.createElement('canvas');cv.width=128;cv.height=256;
-  const c=cv.getContext('2d');
-  const base=['#2b2e3a','#343043','#2e3542','#3a3348'][rand(4)|0];
-  c.fillStyle=base;c.fillRect(0,0,128,256);
-  const rows=Math.max(4,h|0),cols=5;
-  for(let r=1;r<rows;r++)for(let col=0;col<cols;col++){
-    const lit=Math.random()<.4;
-    c.fillStyle=lit?['#ffd97a','#ffe9b0','#9fd8ff'][rand(3)|0]:'#141722';
-    c.fillRect(10+col*24,12+r*(232/rows),14,Math.min(16,232/rows-8));
+  const W=128,H=256;
+  const cv=document.createElement('canvas');cv.width=W;cv.height=H;
+  const ev=document.createElement('canvas');ev.width=W;ev.height=H;
+  const c=cv.getContext('2d'),e=ev.getContext('2d');
+  const base=['#1c1e28','#22202e','#1e242e','#262232'][rand(4)|0];
+  c.fillStyle=base;c.fillRect(0,0,W,H);
+  // concrete grain so the flat box does not read as plastic
+  for(let i=0;i<1400;i++){
+    const a=Math.random()*.05;
+    c.fillStyle='rgba('+(Math.random()<.5?'0,0,0,':'255,255,255,')+a+')';
+    c.fillRect(Math.random()*W,Math.random()*H,2,2);
   }
-  const t=new THREE.CanvasTexture(cv);t.encoding=THREE.sRGBEncoding;
-  return t;
+  e.fillStyle='#000';e.fillRect(0,0,W,H);
+  const rows=Math.max(4,h|0),cols=5,rh=232/rows;
+  const warm=['#ffd27a','#ffe4a8','#ffbe63'],cool=['#9fd8ff','#c8e6ff'];
+  for(let r=1;r<rows;r++)for(let col=0;col<cols;col++){
+    const x=10+col*24,y=12+r*rh,ww=14,wh=Math.min(16,rh-8);
+    const lit=Math.random()<.42;
+    if(lit){
+      const col2=(Math.random()<.78?warm:cool)[rand(3)|0]||warm[0];
+      c.fillStyle=col2;c.fillRect(x,y,ww,wh);
+      e.fillStyle=col2;e.fillRect(x,y,ww,wh);
+      // spill onto the sill
+      e.globalAlpha=.18;e.fillRect(x-2,y-2,ww+4,wh+4);e.globalAlpha=1;
+    }else{
+      c.fillStyle='#0d0f16';c.fillRect(x,y,ww,wh);
+      e.fillStyle='#05060a';e.fillRect(x,y,ww,wh);   // faint sky reflection in dark glass
+    }
+  }
+  const t=new THREE.CanvasTexture(cv);t.colorSpace=THREE.SRGBColorSpace;
+  const g=new THREE.CanvasTexture(ev);g.colorSpace=THREE.SRGBColorSpace;
+  return {map:t,emissiveMap:g};
 }
 function addCollider(x,z,w,d){colliders.push({x,z,w:w/2+ .45,d:d/2+ .45});}
 function building(x,z,w,d,h){
   const g=new THREE.Group();
   const mats=[];
-  const side=mst({map:facadeTex(h/2),roughness:.9});
-  for(let i=0;i<6;i++)mats.push(i===2?mst({color:0x191b22,roughness:1}):side);
+  const ft=facadeTex(h/2);
+  const side=mst({map:ft.map,emissiveMap:ft.emissiveMap,emissive:0xffffff,
+    emissiveIntensity:1.15,roughness:.72,metalness:.06});
+  const roofM=mst({color:0x14161d,roughness:.95});
+  for(let i=0;i<6;i++)mats.push(i===2?roofM:side);
   const b=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mats);
   b.position.y=h/2;b.castShadow=true;b.receiveShadow=true;g.add(b);
   g.position.set(x,0,z);envGroup.add(g);
@@ -334,13 +533,44 @@ function updateHouses(){
   else{inLight.intensity=0;}
   return inside;
 }
+// Sodium street lamp: emissive bulb + a real PointLight + a soft glow billboard.
+// No shadow casting -- eight shadow-casting point lights would cost more than they buy.
+const lampGlowTex=(()=>{
+  const cv=document.createElement('canvas');cv.width=cv.height=64;
+  const c=cv.getContext('2d'),g=c.createRadialGradient(32,32,0,32,32,32);
+  g.addColorStop(0,'rgba(255,214,140,.85)');
+  g.addColorStop(.35,'rgba(255,186,90,.28)');
+  g.addColorStop(1,'rgba(255,170,60,0)');
+  c.fillStyle=g;c.fillRect(0,0,64,64);
+  const t=new THREE.CanvasTexture(cv);t.colorSpace=THREE.SRGBColorSpace;return t;
+})();
+const lampLights=[];
 function lampPost(x,z){
   const g=new THREE.Group();g.position.set(x,0,z);
-  const pole=new THREE.Mesh(new THREE.CylinderGeometry(.07,.09,4.4,8),mst({color:0x2a2d36,roughness:.6,metalness:.5}));
-  pole.position.y=2.2;pole.castShadow=true;g.add(pole);
-  const bulb=new THREE.Mesh(new THREE.SphereGeometry(.2,10,10),new THREE.MeshBasicMaterial({color:0xffd97a}));
-  bulb.position.y=4.4;g.add(bulb);
+  const pole=new THREE.Mesh(new THREE.CylinderGeometry(.07,.11,4.4,10),
+    mst({color:0x1b1e26,roughness:.42,metalness:.85}));
+  pole.position.y=2.2;pole.castShadow=true;pole.receiveShadow=true;g.add(pole);
+  const arm=new THREE.Mesh(new THREE.CylinderGeometry(.05,.05,.7,8),
+    mst({color:0x1b1e26,roughness:.42,metalness:.85}));
+  arm.rotation.z=Math.PI/2;arm.position.set(.3,4.35,0);g.add(arm);
+  const hood=new THREE.Mesh(new THREE.ConeGeometry(.26,.22,12),
+    mst({color:0x23262e,roughness:.5,metalness:.7}));
+  hood.position.set(.62,4.4,0);g.add(hood);
+  const bulb=new THREE.Mesh(new THREE.SphereGeometry(.15,10,10),
+    new THREE.MeshBasicMaterial({color:0xffd27a}));
+  bulb.position.set(.62,4.24,0);g.add(bulb);
+  const glow=new THREE.Sprite(new THREE.SpriteMaterial({map:lampGlowTex,color:0xffc46a,
+    transparent:true,opacity:.55,blending:THREE.AdditiveBlending,depthWrite:false}));
+  glow.scale.set(3.2,3.2,1);glow.position.copy(bulb.position);g.add(glow);
+  // Dynamic lights are the single most expensive thing on a phone GPU, so the
+  // emissive bulb + glow sprite always render but the real light is budgeted.
+  if(lampLights.length<qp().lamps){
+    const lt=new THREE.PointLight(0xffb765,26,22,2);   // candela: r155+ physical units
+    lt.position.set(.62,4.2,0);g.add(lt);
+    lampLights.push(lt);
+  }
   envGroup.add(g);
+  addCollider(x,z,.35,.35);
 }
 function carAt(x,z,rot,col){
   const g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=rot;
@@ -354,21 +584,117 @@ function carAt(x,z,rot,col){
   }
   envGroup.add(g);addCollider(x,z,2.2,1.2);
 }
+let _fernTex=null;
+function fernTex(){
+  if(_fernTex)return _fernTex;
+  const S=64,cv=document.createElement('canvas');cv.width=cv.height=S;
+  const c=cv.getContext('2d');
+  c.clearRect(0,0,S,S);
+  for(let b=0;b<7;b++){                       // fronds fanning from the base
+    const ang=(-1+b/3)*.55, len=S*rand(.55,.92);
+    c.save();c.translate(S/2,S);c.rotate(ang);
+    c.strokeStyle='rgba(255,255,255,1)';c.lineWidth=2.2;
+    c.beginPath();c.moveTo(0,0);c.lineTo(0,-len);c.stroke();
+    for(let l=0;l<8;l++){
+      const y=-len*(l+1)/9,w=(1-l/9)*S*.14;
+      c.lineWidth=1.6;
+      c.beginPath();c.moveTo(0,y);c.lineTo(-w,y+w*.55);c.stroke();
+      c.beginPath();c.moveTo(0,y);c.lineTo( w,y+w*.55);c.stroke();
+    }
+    c.restore();
+  }
+  _fernTex=new THREE.CanvasTexture(cv);
+  _fernTex.colorSpace=THREE.SRGBColorSpace;
+  return _fernTex;
+}
+// Layered canopy + a couple of boughs. Still cheap primitives, but the silhouette
+// breaks up instead of reading as "two spheres on a stick".
+const LEAF_COLS=[0x2c5f2b,0x377a34,0x255127,0x43913c,0x1e4a22];
 function mkTree(s){
   const g=new THREE.Group();
-  const tr=new THREE.Mesh(new THREE.CylinderGeometry(.22*s,.32*s,2.6*s,7),mst({color:0x4e342e,roughness:1}));
-  tr.position.y=1.3*s;tr.castShadow=true;g.add(tr);
-  const c1=new THREE.Mesh(new THREE.SphereGeometry(1.5*s,10,8),mst({color:0x2f6b2f,roughness:.9}));
-  c1.position.y=3.1*s;c1.castShadow=true;g.add(c1);
-  const c2=new THREE.Mesh(new THREE.SphereGeometry(1.1*s,9,7),mst({color:0x3b823b,roughness:.9}));
-  c2.position.set(.8*s,2.6*s,.3*s);c2.castShadow=true;g.add(c2);
+  const barkM=mst({color:0x3d2b21,roughness:.95,metalness:0});
+  const tr=new THREE.Mesh(new THREE.CylinderGeometry(.20*s,.36*s,3.0*s,8),barkM);
+  tr.position.y=1.5*s;tr.castShadow=true;tr.receiveShadow=true;g.add(tr);
+  // boughs
+  for(let i=0;i<3;i++){
+    const a=rand(Math.PI*2),len=rand(.7,1.2)*s;
+    const b=new THREE.Mesh(new THREE.CylinderGeometry(.06*s,.1*s,len*2,6),barkM);
+    b.position.set(Math.cos(a)*len*.5,(2.1+i*.35)*s,Math.sin(a)*len*.5);
+    b.rotation.set(Math.PI/2.6,0,a);b.castShadow=true;g.add(b);
+  }
+  // canopy: 4-6 overlapping clusters at varied radius/tint
+  const n=4+(rand(3)|0);
+  for(let i=0;i<n;i++){
+    const a=rand(Math.PI*2),r=rand(.35,1.15)*s,h=(2.9+rand(1.5))*s;
+    const rad=rand(.75,1.45)*s;
+    const c=new THREE.Mesh(new THREE.SphereGeometry(rad,9,7),
+      mst({color:LEAF_COLS[rand(LEAF_COLS.length)|0],roughness:.92,metalness:0,flatShading:true}));
+    c.position.set(Math.cos(a)*r,h,Math.sin(a)*r);
+    c.scale.y=rand(.62,.88);
+    c.castShadow=true;c.receiveShadow=true;g.add(c);
+  }
+  g.rotation.y=rand(Math.PI*2);
   return g;
+}
+// Arena deck: concentric tech rings + radial spokes. Called twice -- once for the
+// albedo plate, once for an emissive mask holding only the glowing lines.
+const _deckCache={};
+function deckTex(emissive){
+  const k=emissive?'e':'a';
+  if(_deckCache[k])return _deckCache[k];
+  const S=512,cv=document.createElement('canvas');cv.width=cv.height=S;
+  const c=cv.getContext('2d');
+  c.fillStyle=emissive?'#000':'#191327';c.fillRect(0,0,S,S);
+  if(!emissive){                                  // plate seams + panel noise
+    for(let i=0;i<2200;i++){
+      c.fillStyle='rgba(255,255,255,'+(Math.random()*.035)+')';
+      c.fillRect(Math.random()*S,Math.random()*S,3,3);
+    }
+  }
+  c.strokeStyle=emissive?'#b39dff':'#3a2f5c';
+  for(let r=1;r<=7;r++){
+    c.lineWidth=emissive?(r%3===0?4:2):2;
+    c.beginPath();c.arc(S/2,S/2,r*S/16,0,Math.PI*2);c.stroke();
+  }
+  for(let i=0;i<24;i++){
+    const a=i/24*Math.PI*2;
+    c.lineWidth=emissive?(i%4===0?3.5:1.5):1.5;
+    c.beginPath();c.moveTo(S/2+Math.cos(a)*S*.09,S/2+Math.sin(a)*S*.09);
+    c.lineTo(S/2+Math.cos(a)*S*.44,S/2+Math.sin(a)*S*.44);c.stroke();
+  }
+  const t=new THREE.CanvasTexture(cv);
+  t.colorSpace=THREE.SRGBColorSpace;
+  t.wrapS=t.wrapT=THREE.RepeatWrapping;
+  _deckCache[k]=t;return t;
+}
+let _nebTex=null;
+function nebulaTex(){
+  if(_nebTex)return _nebTex;
+  const S=256,cv=document.createElement('canvas');cv.width=cv.height=S;
+  const c=cv.getContext('2d');
+  c.clearRect(0,0,S,S);
+  for(let i=0;i<70;i++){                          // stacked soft blobs -> cloudy falloff
+    const x=S/2+rand(-S*.26,S*.26),y=S/2+rand(-S*.26,S*.26),r=rand(S*.10,S*.34);
+    const g=c.createRadialGradient(x,y,0,x,y,r);
+    g.addColorStop(0,'rgba(255,255,255,.055)');
+    g.addColorStop(1,'rgba(255,255,255,0)');
+    c.fillStyle=g;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill();
+  }
+  // fade the square edges so the sprite never shows its bounds
+  const v=c.createRadialGradient(S/2,S/2,S*.18,S/2,S/2,S*.5);
+  v.addColorStop(0,'rgba(0,0,0,0)');v.addColorStop(1,'rgba(0,0,0,1)');
+  c.globalCompositeOperation='destination-out';
+  c.fillStyle=v;c.fillRect(0,0,S,S);
+  c.globalCompositeOperation='source-over';
+  _nebTex=new THREE.CanvasTexture(cv);
+  _nebTex.colorSpace=THREE.SRGBColorSpace;
+  return _nebTex;
 }
 function mkPlanet(r,col,band,ring){
   const cv=document.createElement('canvas');cv.width=128;cv.height=64;
   const c=cv.getContext('2d');const base=new THREE.Color(col);
   for(let y=0;y<64;y++){const k=.75+Math.sin(y*.35+band)*.25;c.fillStyle='#'+base.clone().multiplyScalar(k).getHexString();c.fillRect(0,y,128,1);}
-  const t=new THREE.CanvasTexture(cv);t.encoding=THREE.sRGBEncoding;
+  const t=new THREE.CanvasTexture(cv);t.colorSpace=THREE.SRGBColorSpace;
   const g=new THREE.Group();
   g.add(new THREE.Mesh(new THREE.SphereGeometry(r,24,18),mst({map:t,roughness:.9})));
   if(ring){const rg=new THREE.Mesh(new THREE.RingGeometry(r*1.4,r*2.1,32),new THREE.MeshBasicMaterial({color:0xd7ccc8,side:THREE.DoubleSide,transparent:true,opacity:.55}));rg.rotation.x=1.2;g.add(rg);}
@@ -381,54 +707,154 @@ function beacon(x,z,col){
 }
 let houses=[];
 function setArena(name){
-  ARENA=name;colliders=[];houses=[];
+  ARENA=name;colliders=[];houses=[];lampLights.length=0;
   scene.remove(envGroup);envGroup=new THREE.Group();scene.add(envGroup);
   ground.material=groundMats[name];applyEnv();
   if(name==='city'){
-    scene.fog=new THREE.Fog(0x0a0c1a,25,140);arenaR=70;
-    hemi.intensity=.22;hemi.color.set(0x8899cc);hemi.groundColor.set(0x1a1622);
-    dl.intensity=.4;dl.color.set(0xaabbff);ground.visible=true;
-    // roads
-    const roadM=mst({color:0x14151c,roughness:1});
+    scene.fog=new THREE.FogExp2(0x0a0c1a,.0125);arenaR=70;
+    // tiers with no lamp PointLights get the loss back as ambient, so streets stay readable
+    hemi.intensity=qp().lamps?.26:.46;hemi.color.set(0x6b7cb8);hemi.groundColor.set(0x161222);
+    dl.intensity=.28;dl.color.set(0x93a8ff);ground.visible=true;   // moonlight, not sun
+    sunSpan=24;
+    const wet=qp().refl;
+    const RW=9;                       // road width
     for(const rot of[0,Math.PI/2]){
-      const r=new THREE.Mesh(new THREE.PlaneGeometry(150,9),roadM);
-      r.rotation.x=-Math.PI/2;r.rotation.z=rot;r.position.y=.02;r.receiveShadow=true;envGroup.add(r);
-      for(let i=-8;i<=8;i++){const ln=new THREE.Mesh(new THREE.PlaneGeometry(2.4,.22),new THREE.MeshBasicMaterial({color:0xd8d8c8}));
-        ln.rotation.x=-Math.PI/2;ln.rotation.z=rot;ln.position.y=.03;
-        if(rot===0)ln.position.x=i*8;else ln.position.z=i*8;envGroup.add(ln);}
+      // wet asphalt = a mirror strip read through a rough, mostly-opaque asphalt sheet
+      if(wet){
+        const refl=new THREE.Reflector(new THREE.PlaneGeometry(150,RW),{
+          textureWidth:1024,textureHeight:1024,color:0x171b28,clipBias:.004});
+        refl.rotation.x=-Math.PI/2;refl.rotation.z=rot;refl.position.y=.012;
+        envGroup.add(refl);
+      }
+      const road=new THREE.Mesh(new THREE.PlaneGeometry(150,RW),
+        mst({color:wet?0x0d0e15:0x14151c,roughness:wet?.34:.85,metalness:0,
+             transparent:wet,opacity:wet?.87:1}));
+      road.rotation.x=-Math.PI/2;road.rotation.z=rot;road.position.y=.018;
+      road.receiveShadow=!wet;envGroup.add(road);
+      // centre line -- one merged geometry instead of 19 separate draw calls
+      {
+        const segs=[];
+        for(let i=-9;i<=9;i++){
+          const q=new THREE.PlaneGeometry(2.4,.22);
+          q.rotateX(-Math.PI/2);q.rotateY(rot);
+          if(rot===0)q.translate(i*8,.035,0);else q.translate(0,.035,i*8);
+          segs.push(q);
+        }
+        const paint=new THREE.Mesh(mergeGeometries(segs),
+          mst({color:0xcfcfc0,roughness:.6,emissive:0x24241f}));
+        envGroup.add(paint);
+      }
+      // raised kerbs along both edges -- gives AO and the sun something to bite on
+      for(const s of[-1,1]){
+        const k=new THREE.Mesh(new THREE.BoxGeometry(150,.18,.55),
+          mst({color:0x35323d,roughness:.92}));
+        k.position.y=.09;k.castShadow=true;k.receiveShadow=true;
+        if(rot===0)k.position.z=s*(RW/2+.25);
+        else{k.rotation.y=Math.PI/2;k.position.x=s*(RW/2+.25);}
+        envGroup.add(k);
+      }
     }
-    // buildings grid
     for(let bx=-3;bx<=3;bx++)for(let bz=-3;bz<=3;bz++){
       if(bx===0||bz===0)continue;
-      if(Math.abs(bx)===1&&Math.abs(bz)===1)continue; // plaza corners free for houses
+      if(Math.abs(bx)===1&&Math.abs(bz)===1)continue;
       const x=bx*17+rand(-2,2),z=bz*17+rand(-2,2);
       building(x,z,rand(6,10),rand(6,10),rand(7,20));
     }
-    // enterable houses at plaza corners
     house(15,15,Math.PI);house(-15,15,Math.PI);
     house(15,-15,0);house(-15,-15,0);
-    for(const[x,z]of[[5,5],[-5,5],[5,-5],[-5,-5],[5,26],[-5,-26],[26,5],[-26,-5]])lampPost(x,z);
-    carAt(8,-3.2,0,0x8a2f2f);carAt(-12,3.2,Math.PI,0x2f4d8a);carAt(3.2,14,Math.PI/2,0x3d6b3d);carAt(-3.2,-18,Math.PI/2,0x6b5a2f);
+    for(const[x,z]of[[5.6,5.6],[-5.6,5.6],[5.6,-5.6],[-5.6,-5.6],[5.6,26],[-5.6,-26],
+                     [26,5.6],[-26,-5.6],[5.6,-26],[-5.6,26],[26,-5.6],[-26,5.6]])lampPost(x,z);
+    carAt(8,-3.2,0,0x8a2f2f);carAt(-12,3.2,Math.PI,0x2f4d8a);
+    carAt(3.2,14,Math.PI/2,0x3d6b3d);carAt(-3.2,-18,Math.PI/2,0x6b5a2f);
   }
   if(name==='jungle'){
-    scene.fog=new THREE.Fog(0x9fbf8f,20,110);arenaR=85;
-    hemi.intensity=.3;hemi.color.set(0xeaffdd);hemi.groundColor.set(0x2e4c2e);
-    dl.intensity=.85;dl.color.set(0xfff2cc);ground.visible=true;
-    for(let i=0;i<34;i++){const a=rand(Math.PI*2),d=rand(12,80);const t=mkTree(rand(.8,1.6));t.position.set(Math.cos(a)*d,0,Math.sin(a)*d);envGroup.add(t);addCollider(t.position.x,t.position.z,1,1);}
-    for(let i=0;i<20;i++){const a=rand(Math.PI*2),d=rand(6,75);const b=new THREE.Mesh(new THREE.SphereGeometry(rand(.3,.7),8,6),mst({color:0x2e5d2e,roughness:1}));b.position.set(Math.cos(a)*d,.2,Math.sin(a)*d);envGroup.add(b);}
+    needJungleHdr();
+    scene.fog=new THREE.FogExp2(0x7d9c72,.0088);arenaR=85;
+    hemi.intensity=.38;hemi.color.set(0xcfeec0);hemi.groundColor.set(0x35502c);
+    dl.intensity=1.15;dl.color.set(0xfff2d4);ground.visible=true;
+    sunSpan=30;
+    // dense ring of trees, thinning toward the arena centre so the fight has room
+    for(let i=0;i<qp().trees;i++){
+      const a=rand(Math.PI*2),d=rand(13,86);
+      const t=mkTree(rand(.75,1.8));
+      t.position.set(Math.cos(a)*d,0,Math.sin(a)*d);
+      envGroup.add(t);addCollider(t.position.x,t.position.z,1.1,1.1);
+    }
+    // undergrowth
+    for(let i=0;i<70;i++){
+      const a=rand(Math.PI*2),d=rand(6,80);
+      const b=new THREE.Mesh(new THREE.SphereGeometry(rand(.28,.8),7,5),
+        mst({color:LEAF_COLS[rand(LEAF_COLS.length)|0],roughness:1,flatShading:true}));
+      b.position.set(Math.cos(a)*d,.18,Math.sin(a)*d);
+      b.scale.y=rand(.5,.9);b.castShadow=true;b.receiveShadow=true;envGroup.add(b);
+    }
+    // ferns: crossed billboards catch the sun and sell the ground plane
+    const fernM=mst({color:0x4c8f3e,roughness:.9,side:THREE.DoubleSide,
+      transparent:true,alphaTest:.5,map:fernTex()});
+    for(let i=0;i<110;i++){
+      const a=rand(Math.PI*2),d=rand(5,82);
+      const f=new THREE.Group();
+      for(let k=0;k<2;k++){
+        const q=new THREE.Mesh(new THREE.PlaneGeometry(1.2,1.2),fernM);
+        q.rotation.y=k*Math.PI/2;q.position.y=.58;f.add(q);
+      }
+      f.position.set(Math.cos(a)*d,0,Math.sin(a)*d);
+      f.scale.setScalar(rand(.55,1.05));f.rotation.y=rand(Math.PI*2);
+      envGroup.add(f);
+    }
+    // god rays: additive cones angled with the sun, drifting through the canopy
+    if(qp().gtao){
+      for(let i=0;i<5;i++){
+        const sh=new THREE.Mesh(new THREE.CylinderGeometry(.3,2.6,20,10,1,true),
+          new THREE.MeshBasicMaterial({color:0xfff3cf,transparent:true,opacity:.035,
+            blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.BackSide}));
+        const a=rand(Math.PI*2),d=rand(10,55);
+        sh.position.set(Math.cos(a)*d,17,Math.sin(a)*d);
+        sh.rotation.z=-.34;sh.rotation.x=.16;
+        envGroup.add(sh);
+      }
+    }
   }
   if(name==='space'){
     scene.fog=null;arenaR=26;
-    hemi.intensity=.3;hemi.color.set(0x8899ff);hemi.groundColor.set(0x140a24);
-    dl.intensity=1.1;dl.color.set(0xcfe0ff);ground.visible=false;
-    const plat=new THREE.Mesh(new THREE.CylinderGeometry(28,24,3,48),mst({color:0x171126,roughness:.75,metalness:.2,emissive:0x07040f}));
+    hemi.intensity=.62;hemi.color.set(0x93a4ff);hemi.groundColor.set(0x241640);
+    dl.intensity=1.35;dl.color.set(0xcfe0ff);ground.visible=false;
+    sunSpan=30;
+    // --- arena platform: brushed metal deck with a glowing energy grid
+    const plat=new THREE.Mesh(new THREE.CylinderGeometry(28,24,3,64),
+      mst({color:0x2a2440,roughness:.55,metalness:.45,map:deckTex(),
+           emissiveMap:deckTex(true),emissive:0xa384ff,emissiveIntensity:.5}));
     plat.position.y=-1.5;plat.receiveShadow=true;envGroup.add(plat);
-    const rim=new THREE.Mesh(new THREE.TorusGeometry(28,.35,10,64),new THREE.MeshBasicMaterial({color:0x7c4dff}));
+    const rim=new THREE.Mesh(new THREE.TorusGeometry(28,.35,12,96),
+      new THREE.MeshBasicMaterial({color:0x9b6bff}));
     rim.rotation.x=Math.PI/2;rim.position.y=.05;envGroup.add(rim);
-    const sg=new THREE.BufferGeometry(),sp=[];
-    for(let i=0;i<2600;i++){const v=new THREE.Vector3().randomDirection().multiplyScalar(rand(180,560));sp.push(v.x,v.y,v.z);}
-    sg.setAttribute('position',new THREE.Float32BufferAttribute(sp,3));
-    envGroup.add(new THREE.Points(sg,new THREE.PointsMaterial({color:0xffffff,size:1.6,sizeAttenuation:false})));
+    const rim2=new THREE.Mesh(new THREE.TorusGeometry(28,1.5,12,96),
+      new THREE.MeshBasicMaterial({color:0x5c2fd6,transparent:true,opacity:.16,
+        blending:THREE.AdditiveBlending,depthWrite:false}));
+    rim2.rotation.x=Math.PI/2;rim2.position.y=.05;envGroup.add(rim2);
+    // rim uplight so characters catch a violet edge from the arena itself
+    for(let i=0;i<4;i++){
+      const a=i/4*Math.PI*2;
+      const l=new THREE.PointLight(0x7c4dff,11,40,2);
+      l.position.set(Math.cos(a)*24,2.2,Math.sin(a)*24);envGroup.add(l);
+    }
+    // --- starfield, now with size variation so it does not read as uniform dust
+    for(const[cnt,sz,op,col]of[[1800,1.3,.75,0xbfd0ff],[900,2.1,.95,0xffffff],[260,3.4,1,0xfff0c8]]){
+      const sg=new THREE.BufferGeometry(),sp=[];
+      for(let i=0;i<cnt;i++){const v=new THREE.Vector3().randomDirection().multiplyScalar(rand(180,560));sp.push(v.x,v.y,v.z);}
+      sg.setAttribute('position',new THREE.Float32BufferAttribute(sp,3));
+      envGroup.add(new THREE.Points(sg,new THREE.PointsMaterial({color:col,size:sz,
+        sizeAttenuation:false,transparent:true,opacity:op})));
+    }
+    // --- nebula: a few huge additive clouds give the void some depth
+    for(let i=0;i<5;i++){
+      const s=new THREE.Sprite(new THREE.SpriteMaterial({map:nebulaTex(),
+        color:[0x4a2f8f,0x8f2f6a,0x2f5a8f,0x6a2f8f,0x2f8f7a][i],
+        transparent:true,opacity:.30,blending:THREE.AdditiveBlending,depthWrite:false}));
+      const a=rand(Math.PI*2),d=rand(260,460);
+      s.position.set(Math.cos(a)*d,rand(-120,180),Math.sin(a)*d);
+      s.scale.setScalar(rand(180,340));envGroup.add(s);
+    }
     const gg=new THREE.BufferGeometry(),gp=[],gc=[];
     for(let i=0;i<2200;i++){const t=Math.random(),arm=i%3,ang=t*4.4+arm*2.09,r2=8+t*150;
       gp.push(Math.cos(ang)*r2+rand(-6,6),rand(-5,5)*(1-t*.5),Math.sin(ang)*r2*.5+rand(-6,6));
@@ -716,7 +1142,7 @@ addEventListener('keydown',e=>{const k=e.key.toLowerCase();keys[k]=true;audio();
 addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false;});
 let camYaw=.6,camPitch=.32,lastDragT=0;
 const dragS={id:null,x:0,y:0},joy={id:null,ox:0,oy:0,mx:0,mz:0};
-const isTouch=matchMedia('(pointer: coarse)').matches;
+
 if(isTouch)document.body.classList.add('touch');
 renderer.domElement.addEventListener('pointerdown',e=>{
   audio();
@@ -1065,7 +1491,10 @@ function onDeath(){
   },900);
 }
 function saveProg(p){if(p>G.prog){G.prog=p;localStorage.setItem('sh3_prog',''+p);}refreshChips();}
-function refreshChips(){document.querySelectorAll('.chip').forEach(ch=>{ch.classList.toggle('lock',parseInt(ch.dataset.p)>G.prog);});}
+function refreshChips(){
+  document.querySelectorAll('.chip[data-p]').forEach(ch=>{ch.classList.toggle('lock',parseInt(ch.dataset.p)>G.prog);});
+  document.querySelectorAll('.chip[data-q]').forEach(ch=>{ch.style.outline=(ch.dataset.q===QUALITY)?'2px solid #ffd54f':'none';});
+}
 function startFinisher(){
   G.phase='finisher';G.mode='finisher';
   announce('⚡ BROTHER-SISTER COMBO!','Press K / 🔥 button!');
@@ -1325,7 +1754,10 @@ function updateMusic(){
 
 // ---------------- UI ----------------
 $('startBtn').onclick=()=>{audio();SFX.click();$('menuScr').classList.remove('vis');startPart(Math.min(G.prog,3));};
-document.querySelectorAll('.chip').forEach(ch=>{ch.onclick=()=>{const p=parseInt(ch.dataset.p);if(p>G.prog)return;audio();SFX.click();$('menuScr').classList.remove('vis');startPart(p);};});
+document.querySelectorAll('.chip[data-p]').forEach(ch=>{ch.onclick=()=>{const p=parseInt(ch.dataset.p);if(p>G.prog)return;audio();SFX.click();$('menuScr').classList.remove('vis');startPart(p);};});
+document.querySelectorAll('.chip[data-q]').forEach(ch=>{
+  ch.onclick=()=>{SFX.click();setQuality(ch.dataset.q);};   // setQuality persists + reloads
+});
 $('sndBtn').onclick=()=>{sndOn=!sndOn;localStorage.setItem('sh3_snd',sndOn?'1':'0');$('sndBtn').textContent=sndOn?'🔊 Sound + Music':'🔇 Off';audio();if(!sndOn)Music.stop();};
 $('retryBtn').onclick=()=>{$('deathScr').classList.remove('vis');G.retry&&G.retry();};
 $('deathMenu').onclick=()=>{$('deathScr').classList.remove('vis');toMenu();};
@@ -1359,10 +1791,25 @@ function frame(){
   requestAnimationFrame(frame);
   const dt=Math.min(.05,clock.getDelta());
   update(dt);
-  if(composer)composer.render();else renderer.render(scene,camera);
+  draw(dt);
+}
+function draw(dt){
+  updateSunShadow();
+  gradePass.uniforms.uTime.value+=dt;
+  composer.render();
 }
 frame();
-window.step3=(n=1)=>{for(let i=0;i<n;i++)update(1/30);if(composer)composer.render();else renderer.render(scene,camera);};
+window.step3=(n=1)=>{for(let i=0;i<n;i++)update(1/30);draw(1/30);};
+// The game is an ES module now, so nothing leaks to globalThis on its own.
+// Keep one deliberate handle for dev/debug (CLAUDE.md documents step3).
+window.SH={scene,camera,renderer,composer,get G(){return G;},get P(){return P;},
+  lampLights,setArena,setQuality,get QUALITY(){return QUALITY;},
+  Music,get AC(){return AC;},
+  // CLAUDE.md: kaam khatam hone par SH.shutdown() chalao -- warna loaded tab
+  // server band hone ke baad bhi music bajata rehta hai.
+  shutdown(){Music.stop();try{if(AC)AC.close();}catch(e){}return 'audio stopped';},
+  gtaoPass,bloomPass,gradePass,dl,hemi,
+  get charsReady(){return charsReady;}};
 window._finGo=false;
 $('btnP1').addEventListener('pointerdown',()=>{if(G.mode==='finisher')window._finGo=true;});
 addEventListener('keydown',e=>{if(G.mode==='finisher'&&e.key.toLowerCase()==='k')window._finGo=true;});
@@ -1379,7 +1826,13 @@ if(jump)whenReady(()=>{
   if(jump==='fin'){setArena('space');resetPlayer('girl',130);const b=spawnEnemy('boss',0,-14);b.hp=b.maxHp*.24;b.barFg.scale.x=.24;$('ebar').style.display='block';G.mode='fight';G.phase='bossGirl';}
   if(jump==='end'){setArena('space');resetPlayer('girl',130);playStory('ending',()=>showEnd());}
 });
-addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);if(composer)composer.setSize(innerWidth,innerHeight);});
+addEventListener('resize',()=>{
+  camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
+  composer.setSize(innerWidth,innerHeight);
+  if(gtaoPass)gtaoPass.setSize(innerWidth,innerHeight);
+  bloomPass.setSize(innerWidth,innerHeight);
+});
 setInterval(()=>{if(G.mode==='fight'&&P.hp>0&&P.hp<P.maxHp*.35&&drinks.length===0&&Math.random()<.5){const a=rand(Math.PI*2);spawnDrink(P.pos.x+Math.cos(a)*8,P.pos.z+Math.sin(a)*8);}},4000);
 </script>
 </body>
